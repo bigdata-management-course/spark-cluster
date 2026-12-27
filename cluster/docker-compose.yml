@@ -1,0 +1,123 @@
+# Spark standalone cluster on the Hadoop lab network (HDFS at namenode:8020).
+---
+name: bd-spark
+
+networks:
+  default:
+    name: hadoop-lab_default
+    external: true
+
+x-spark: &spark
+  image: spark:4.1.4-scala2.13-java17-python3-ubuntu
+  environment: &env
+    SPARK_PUBLIC_DNS: localhost
+    PYSPARK_PYTHON: python3
+
+services:
+  spark-master:
+    <<: *spark
+    container_name: bd-spark-master
+    hostname: spark-master
+    command: >-
+      /opt/spark/bin/spark-class org.apache.spark.deploy.master.Master
+      -h spark-master
+    ports: ["127.0.0.1:8080:8080"]
+    mem_limit: 512m
+    healthcheck: &hc
+      test: ["CMD", "curl", "-fs", "http://localhost:8080/"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 5s
+
+  spark-worker-1:
+    <<: *spark
+    container_name: bd-spark-worker-1
+    hostname: spark-worker-1
+    command: >-
+      /opt/spark/bin/spark-class org.apache.spark.deploy.worker.Worker
+      spark://spark-master:7077 -c 2 -m 1g
+    environment:
+      <<: *env
+      SPARK_WORKER_WEBUI_PORT: "8081"
+    ports: ["127.0.0.1:8081:8081"]
+    mem_limit: 1536m
+    depends_on:
+      spark-master: {condition: service_healthy}
+    healthcheck:
+      <<: *hc
+      test: ["CMD", "curl", "-fs", "http://localhost:8081/"]
+
+  spark-worker-2:
+    <<: *spark
+    container_name: bd-spark-worker-2
+    hostname: spark-worker-2
+    command: >-
+      /opt/spark/bin/spark-class org.apache.spark.deploy.worker.Worker
+      spark://spark-master:7077 -c 2 -m 1g
+    environment:
+      <<: *env
+      SPARK_WORKER_WEBUI_PORT: "8082"
+    ports: ["127.0.0.1:8082:8082"]
+    mem_limit: 1536m
+    depends_on:
+      spark-master: {condition: service_healthy}
+    healthcheck:
+      <<: *hc
+      test: ["CMD", "curl", "-fs", "http://localhost:8082/"]
+
+  jupyter:
+    image: l7-spark-jupyter:4.1.4
+    build: {context: ., dockerfile: Dockerfile.jupyter}
+    container_name: bd-spark-jupyter
+    hostname: jupyter
+    user: root
+    working_dir: /work
+    command: >
+      jupyter lab --ip=0.0.0.0 --port=8888 --allow-root --no-browser
+      --ServerApp.token='' --ServerApp.password='' --notebook-dir=/work
+      --ServerApp.allow_remote_access=False
+      --ServerApp.local_hostnames=localhost
+    environment:
+      <<: *env
+      HOME: /work
+      PATH: "/opt/spark/bin:/opt/java/openjdk/bin:\
+        /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+      SPARK_MASTER: spark://spark-master:7077
+      DATA_DIR: hdfs://namenode:8020/data
+    ports: ["127.0.0.1:8888:8888", "127.0.0.1:4040:4040"]
+    volumes:
+      - ./data:/data
+      - ../examples:/work/examples
+      - ./conf/spark-defaults.conf:/opt/spark/conf/spark-defaults.conf:ro
+      - spark-events:/opt/spark/events
+    mem_limit: 1536m
+    depends_on:
+      spark-master: {condition: service_healthy}
+    healthcheck:
+      <<: *hc
+      test: ["CMD", "curl", "-fs", "http://localhost:8888/api"]
+
+  spark-history:
+    <<: *spark
+    container_name: bd-spark-history
+    hostname: spark-history
+    user: root  # event logs are written by root drivers (mode 770)
+    command: >-
+      /opt/spark/bin/spark-class
+      org.apache.spark.deploy.history.HistoryServer
+    environment:
+      <<: *env
+      SPARK_HISTORY_OPTS: "-Dspark.history.fs.logDirectory=\
+        file:///opt/spark/events"
+    ports: ["127.0.0.1:18080:18080"]
+    volumes:
+      - spark-events:/opt/spark/events
+    mem_limit: 512m
+    healthcheck:
+      <<: *hc
+      test: ["CMD", "curl", "-fs", "http://localhost:18080/"]
+
+volumes:
+  spark-events:
+    name: l7-spark-events

@@ -1,0 +1,10 @@
+FROM spark:4.1.4-scala2.13-java17-python3-ubuntu
+# Lab image: drivers run as root so the history server can read their event logs.
+# hadolint ignore=DL3002,DL3066
+USER root
+# Same Python as the workers, so driver and executors never disagree on the minor version.
+# hadolint ignore=DL3008
+RUN apt-get update && apt-get install -y --no-install-recommends python3-pip curl \
+    && rm -rf /var/lib/apt/lists/* \
+    && pip3 install --no-cache-dir \
+       jupyterlab==4.6.7 pandas==2.3.3 pyarrow==25.0.1

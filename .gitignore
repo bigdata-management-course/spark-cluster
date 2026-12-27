@@ -1,0 +1,8 @@
+# downloaded data and example output
+data/
+out/
+out-local/
+out-cluster/
+spark-warehouse/
+.ipynb_checkpoints/
+__pycache__/
